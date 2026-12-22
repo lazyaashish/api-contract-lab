@@ -20,7 +20,7 @@ class WireSource:
         return io.BytesIO(self.wire)
 
 
-def decode_reading(wire):
+def decode_reading(wire, expected_sensor="DEMO-01"):
     with http.client.HTTPResponse(WireSource(wire)) as incoming:
         try:
             incoming.begin()
@@ -40,7 +40,7 @@ def decode_reading(wire):
         record = json.loads(body.decode("utf-8"))
     except (ValueError,RecursionError) as exc:
         raise ContractError("invalid JSON body") from exc
-    if type(record) is not dict or record.get("sensor_id") != "DEMO-01":
+    if type(record) is not dict or record.get("sensor_id") != expected_sensor:
         raise ContractError("unexpected sensor or record")
     if type(record.get("reading")) is not int or not -50000 <= record["reading"] <= 100000:
         raise ContractError("reading must be an in-range integer")

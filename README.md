@@ -28,3 +28,24 @@ single-candidate CLI exits 1 on a compatibility failure and emits a diagnostic.
 Results speak only for the authored cases and this one client. This is not
 a general HTTP validator, real transport test, formal compatibility proof,
 or claim about other clients or schema changes.
+
+### Gate five frozen sensor scenarios
+
+```sh
+python3 cli.py --matrix additive       # 5 pass; exit 0
+python3 cli.py --matrix drift-reading  # 5 semantic drift; exit 1
+python3 cli.py --matrix rename-field   # 5 contract rejected; exit 1
+```
+
+The `frozen-sensor-contract-v1` matrix checks five fixed routes and expected
+Celsius values in a separate consumer fixture: ordinary, negative, zero, and
+the inclusive minimum and maximum. The scenario oracle is not generated from
+the wire producer. A valid-looking but altered reading is **semantic drift**
+when decoding succeeds and the value disagrees with the frozen expectation;
+this differs from a **contract rejection**, where parsing or validation fails.
+The gate exits 0 only if all five scenarios pass. The original no-option and
+`--candidate` modes keep their original behavior.
+
+These readings are frozen synthetic examples. The result is a regression
+check for those routes and values, not evidence about unseen sensors,
+measurements, clients, interfaces or hardware.

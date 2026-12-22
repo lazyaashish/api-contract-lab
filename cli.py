@@ -3,7 +3,8 @@ import argparse
 import json
 
 from frozen_client import ContractError, LEGACY_PATH, decode_reading
-from wire import VARIANTS, response
+from wire import MATRIX_VARIANTS, VARIANTS, response
+from scenario import evaluate_matrix
 
 # Hand-labeled outcomes, not computed from the decoder.
 EXPECTED = {
@@ -23,8 +24,14 @@ def observe(variant):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--candidate",choices=VARIANTS,help="run one compatibility gate")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--candidate",choices=VARIANTS,help="run one compatibility gate")
+    modes.add_argument("--matrix",choices=MATRIX_VARIANTS,help="gate a candidate against all frozen v1 scenarios")
     args = parser.parse_args()
+    if args.matrix:
+        result = evaluate_matrix(args.matrix)
+        print(json.dumps(result,indent=2))
+        return 0 if result["gate_passed"] else 1
     if args.candidate:
         result = observe(args.candidate)
         print(json.dumps(result,indent=2))

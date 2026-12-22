@@ -46,6 +46,27 @@ class ContractTest(unittest.TestCase):
                 self.assertEqual(proc.returncode,code)
                 self.assertEqual(json.loads(proc.stdout)["diagnostic"],error)
 
+    def test_matrix_cli_independent_values_and_failure_types(self):
+        executable = [sys.executable,Path(__file__).with_name("cli.py"),"--matrix"]
+        for variant, status, exit_code in (
+            ("unchanged","pass",0),("additive","pass",0),("drift-reading","semantic_drift",1),
+            ("rename-field","contract_rejected",1),("endpoint-moved","contract_rejected",1)
+        ):
+            with self.subTest(variant=variant):
+                proc = subprocess.run([*executable,variant],capture_output=True,text=True,timeout=5)
+                self.assertEqual(proc.returncode,exit_code)
+                self.assertEqual(proc.stderr,"")
+                report = json.loads(proc.stdout)
+                self.assertEqual(report["fixture"],"frozen-sensor-contract-v1")
+                self.assertEqual(report["gate_passed"],exit_code==0)
+                self.assertEqual(sum(report["status_counts"].values()),5)
+                self.assertEqual(report["status_counts"][status],5)
+                self.assertEqual([r["expected_celsius"] for r in report["results"]],[21.8,-12.5,0,-50,100])
+                if status == "semantic_drift":
+                    self.assertEqual([r["observed_celsius"] for r in report["results"]],[22.8,-11.5,1,-49,99])
+                if status == "contract_rejected":
+                    self.assertTrue(all(r["observed_celsius"] is None for r in report["results"]))
+
 
 if __name__ == "__main__":
     unittest.main()
