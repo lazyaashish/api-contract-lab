@@ -49,3 +49,29 @@ The gate exits 0 only if all five scenarios pass. The original no-option and
 These readings are frozen synthetic examples. The result is a regression
 check for those routes and values, not evidence about unseen sensors,
 measurements, clients, interfaces or hardware.
+
+### Import or export a local synthetic wire fixture
+
+```sh
+python3 cli.py --export-wire unchanged > baseline.json
+python3 cli.py --import-wire baseline.json
+python3 cli.py --export-wire additive > additive.json
+python3 cli.py --import-wire additive.json
+python3 cli.py --export-wire drift-reading > drift.json
+python3 cli.py --import-wire drift.json  # exits 1
+```
+
+The envelope contains `version` (`synthetic-http-wire-v1`), `fixture`
+(`frozen-sensor-contract-v1`), and a `responses` object mapping the five
+fixed scenario names to canonical standard Base64 of the serialized HTTP
+bytes. Expected readings are not imported; the evaluator uses its frozen
+local oracle and the same client as the built-in matrix.
+
+Input must be a regular UTF-8 JSON file of at most 64 KiB and each decoded
+response must be at most 8 KiB. Wrong envelope schema/version, duplicate
+JSON keys, unknown scenario IDs, and oversized rows fail the whole file
+with exit 2 and a generic error. A missing case, non-Base64 row, client
+rejection or semantic drift leaves all five scenarios in the report but
+fails the gate with exit 1. Exit 0 means all five passed. Reports omit
+response bytes and filenames. Use only local fictional fixtures: never
+capture real endpoints, network traffic, private data or hardware readings.

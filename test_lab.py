@@ -1,7 +1,9 @@
+import base64
 import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 
 from frozen_client import ContractError, LEGACY_PATH, decode_reading
@@ -66,6 +68,45 @@ class ContractTest(unittest.TestCase):
                     self.assertEqual([r["observed_celsius"] for r in report["results"]],[22.8,-11.5,1,-49,99])
                 if status == "contract_rejected":
                     self.assertTrue(all(r["observed_celsius"] is None for r in report["results"]))
+
+    def test_cli_wire_export_import_and_fail_closed(self):
+        command = [sys.executable,Path(__file__).with_name("cli.py")]
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        path = Path(directory.name)/"not-echoed.json"
+        def run(*args):
+            return subprocess.run([*command,*args],capture_output=True,text=True,timeout=5)
+        def load(data):
+            path.write_text(data,encoding="utf-8")
+            return run("--import-wire",path)
+        for control,status,code in (("unchanged","pass",0),("additive","pass",0),("drift-reading","semantic_drift",1)):
+            exported = run("--export-wire",control)
+            self.assertEqual(exported.returncode,0)
+            self.assertEqual(exported.stdout,run("--export-wire",control).stdout)
+            pack = json.loads(exported.stdout)
+            self.assertEqual(set(pack),{"version","fixture","responses"})
+            self.assertEqual(len(pack["responses"]),5)
+            observed = load(exported.stdout)
+            self.assertEqual(observed.returncode,code)
+            self.assertEqual(json.loads(observed.stdout)["status_counts"][status],5)
+
+        pack["responses"] = {"ordinary":"%%%",'signed':base64.b64encode(b'not HTTP').decode("ascii"),"zero":[]}
+        observed = load(json.dumps(pack))
+        self.assertEqual(observed.returncode,1)
+        self.assertEqual(json.loads(observed.stdout)["status_counts"],
+                         {"pass":0,"contract_rejected":1,"semantic_drift":0,"missing":2,"invalid":2})
+        for raw in (
+            "{", " "*65537,
+            json.dumps({**pack,"responses":{"unexpected-id":""}}),
+            json.dumps({**pack,"responses":{"ordinary":base64.b64encode(b"x"*8193).decode("ascii")}}),
+            json.dumps(pack).replace('"ordinary":', '"ordinary":"","ordinary":'),
+            json.dumps({**pack,"version":"wrong"}),
+        ):
+            rejected = load(raw)
+            self.assertEqual(rejected.returncode,2)
+            self.assertEqual(rejected.stdout,"")
+            self.assertNotIn("not-echoed",rejected.stderr)
+            self.assertNotIn("unexpected-id",rejected.stderr)
 
 
 if __name__ == "__main__":

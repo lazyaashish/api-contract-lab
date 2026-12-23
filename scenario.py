@@ -12,20 +12,29 @@ SCENARIOS = (
 )
 
 
-def evaluate_matrix(variant):
+def evaluate_matrix(variant, *, responses=None):
     rows = []
     for case_id,sensor_id,path,expected in SCENARIOS:
         observed = None
-        try:
-            observed = decode_reading(response(path,variant),expected_sensor=sensor_id)
-        except ContractError as exc:
-            status, diagnostic = "contract_rejected", str(exc)
+        if responses is not None and case_id not in responses:
+            status, diagnostic = "missing", "no response provided for scenario"
+        elif responses is not None and responses[case_id] is None:
+            status, diagnostic = "invalid", "response must be canonical Base64"
         else:
-            status = "pass" if observed == expected else "semantic_drift"
-            diagnostic = None if status == "pass" else "decoded value differs from frozen expectation"
+            try:
+                wire = response(path,variant) if responses is None else responses[case_id]
+                observed = decode_reading(wire,expected_sensor=sensor_id)
+            except (ContractError, OverflowError) as exc:
+                status = "contract_rejected"
+                diagnostic = str(exc) if isinstance(exc, ContractError) else "invalid HTTP response"
+            else:
+                status = "pass" if observed == expected else "semantic_drift"
+                diagnostic = None if status == "pass" else "decoded value differs from frozen expectation"
         rows.append({"scenario":case_id,"sensor_id":sensor_id,"expected_celsius":expected,
                      "observed_celsius":observed,"status":status,"diagnostic":diagnostic})
-    counts = {status:sum(row["status"]==status for row in rows)
-              for status in ("pass","contract_rejected","semantic_drift")}
+    statuses = ("pass","contract_rejected","semantic_drift")
+    if responses is not None:
+        statuses += ("missing","invalid")
+    counts = {status:sum(row["status"]==status for row in rows) for status in statuses}
     return {"fixture":VERSION,"variant":variant,"cases":len(rows),"status_counts":counts,
             "gate_passed":counts["pass"]==len(rows),"results":rows}

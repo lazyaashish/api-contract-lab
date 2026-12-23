@@ -5,6 +5,7 @@ import json
 from frozen_client import ContractError, LEGACY_PATH, decode_reading
 from wire import MATRIX_VARIANTS, VARIANTS, response
 from scenario import evaluate_matrix
+from envelope import EXPORTS, EnvelopeError, export_envelope, import_envelope
 
 # Hand-labeled outcomes, not computed from the decoder.
 EXPECTED = {
@@ -27,7 +28,20 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--candidate",choices=VARIANTS,help="run one compatibility gate")
     modes.add_argument("--matrix",choices=MATRIX_VARIANTS,help="gate a candidate against all frozen v1 scenarios")
+    modes.add_argument("--export-wire",choices=EXPORTS,
+                       help="export a local synthetic response envelope (no expected values)")
+    modes.add_argument("--import-wire",metavar="FILE",help="check a bounded synthetic response envelope")
     args = parser.parse_args()
+    if args.export_wire:
+        print(json.dumps(export_envelope(args.export_wire),indent=2))
+        return 0
+    if args.import_wire is not None:
+        try:
+            result = import_envelope(args.import_wire)
+        except EnvelopeError as exc:
+            parser.exit(2,"Envelope rejected: "+str(exc)+"\n")
+        print(json.dumps(result,indent=2))
+        return 0 if result["gate_passed"] else 1
     if args.matrix:
         result = evaluate_matrix(args.matrix)
         print(json.dumps(result,indent=2))
