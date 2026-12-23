@@ -144,5 +144,69 @@ class ContractTest(unittest.TestCase):
                     self.assertIn(diagnostic,row["diagnostic"])
 
 
+    def test_cli_comparison_regressions_and_untrusted_baseline(self):
+        command = [sys.executable, Path(__file__).with_name("cli.py")]
+        with tempfile.TemporaryDirectory() as directory:
+            old = Path(directory) / "private-old.json"
+            new = Path(directory) / "private-new.json"
+
+            def export(variant):
+                return json.loads(subprocess.check_output(
+                    [*command, "--export-wire", variant], text=True))
+
+            unchanged, additive, drift = map(export,
+                                             ("unchanged", "additive", "drift-reading"))
+            # One each of a missing, invalid, rejected and semantic-drift row.
+            mixed = json.loads(json.dumps(additive))
+            del mixed["responses"]["signed"]
+            mixed["responses"]["zero"] = "%"
+            mixed["responses"]["minimum"] = base64.b64encode(b"not HTTP").decode()
+            mixed["responses"]["maximum"] = drift["responses"]["maximum"]
+
+            for left, right, code, gate, transitions in (
+                (unchanged, additive, 0, "compatible", (5, 0, 0, 0)),
+                (unchanged, mixed, 1, "regression", (1, 4, 0, 0)),
+                (mixed, unchanged, 2, "invalid_baseline", (1, 0, 4, 0)),
+                (mixed, mixed, 2, "invalid_baseline", (1, 0, 0, 4)),
+                (drift, additive, 2, "invalid_baseline", (0, 0, 5, 0)),
+            ):
+                with self.subTest(gate=gate, transitions=transitions):
+                    old.write_text(json.dumps(left), encoding="utf-8")
+                    new.write_text(json.dumps(right), encoding="utf-8")
+                    run = subprocess.run([*command, "--compare-wire", old, new],
+                                         capture_output=True, text=True, timeout=5)
+                    self.assertEqual(run.returncode, code)
+                    self.assertEqual(run.stderr, "")
+                    report = json.loads(run.stdout)
+                    self.assertEqual(report["release_gate"], gate)
+                    self.assertEqual(tuple(report["transition_counts"].values()), transitions)
+                    self.assertEqual(sum(transitions), report["cases"])
+                    self.assertEqual(len(report["results"]), 5)
+                    self.assertTrue(all(set(row) == {"scenario", "baseline_status",
+                                                      "candidate_status", "transition"}
+                                        for row in report["results"]))
+                    if code == 1:
+                        self.assertEqual([row["candidate_status"] for row in report["results"]],
+                                         ["pass", "missing", "invalid",
+                                          "contract_rejected", "semantic_drift"])
+                    self.assertNotIn("private-old.json", run.stdout)
+                    self.assertNotIn("private-new.json", run.stdout)
+                    self.assertNotIn("responses", run.stdout)
+                    repeat = subprocess.run([*command, "--compare-wire", old, new],
+                                            capture_output=True, text=True, timeout=5)
+                    self.assertEqual(run.stdout, repeat.stdout)
+                    self.assertEqual(run.returncode, repeat.returncode)
+
+            for path in (old, new):
+                old.write_text(json.dumps(unchanged), encoding="utf-8")
+                new.write_text(json.dumps(additive), encoding="utf-8")
+                path.write_text("{", encoding="utf-8")
+                run = subprocess.run([*command, "--compare-wire", old, new],
+                                     capture_output=True, text=True, timeout=5)
+                self.assertEqual(run.returncode, 2)
+                self.assertEqual(run.stdout, "")
+                self.assertNotIn(path.name, run.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

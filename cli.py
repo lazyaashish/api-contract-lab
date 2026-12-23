@@ -23,6 +23,33 @@ def observe(variant):
     return {"variant":variant,"accepted":True,"celsius":celsius,"diagnostic":None}
 
 
+def compare_fixtures(baseline, candidate):
+    """Compare each fixed case against the same independent expectations.
+
+    A failing baseline is not a trustworthy release reference; even an
+    improved candidate cannot authorize a release against that baseline.
+    """
+    rows = []
+    for old, new in zip(baseline["results"], candidate["results"]):
+        before, after = old["status"], new["status"]
+        if before == "pass":
+            transition = "preserved" if after == "pass" else "regression"
+        else:
+            transition = "recovered" if after == "pass" else "still_failing"
+        rows.append({"scenario": old["scenario"], "baseline_status": before,
+                     "candidate_status": after, "transition": transition})
+    counters = {name: sum(row["transition"] == name for row in rows)
+                for name in ("preserved", "regression", "recovered", "still_failing")}
+    outcome = ("invalid_baseline" if not baseline["gate_passed"] else
+               "compatible" if candidate["gate_passed"] else "regression")
+    return {"report_version": "synthetic-wire-comparison-v1",
+            "fixture": baseline["fixture"], "cases": len(rows),
+            "baseline_gate_passed": baseline["gate_passed"],
+            "candidate_gate_passed": candidate["gate_passed"],
+            "release_gate": outcome, "transition_counts": counters,
+            "results": rows}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
@@ -31,7 +58,17 @@ def main():
     modes.add_argument("--export-wire",choices=EXPORTS,
                        help="export a local synthetic response envelope (no expected values)")
     modes.add_argument("--import-wire",metavar="FILE",help="check a bounded synthetic response envelope")
+    modes.add_argument("--compare-wire", nargs=2, metavar=("BASELINE", "CANDIDATE"),
+                       help="compare two bounded local fixtures; require a passing baseline")
     args = parser.parse_args()
+    if args.compare_wire is not None:
+        try:
+            baseline, candidate = (import_envelope(path) for path in args.compare_wire)
+        except EnvelopeError as exc:
+            parser.exit(2,"Envelope rejected: "+str(exc)+"\n")
+        report = compare_fixtures(baseline, candidate)
+        print(json.dumps(report, indent=2))
+        return {"compatible": 0, "regression": 1, "invalid_baseline": 2}[report["release_gate"]]
     if args.export_wire:
         print(json.dumps(export_envelope(args.export_wire),indent=2))
         return 0

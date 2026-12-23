@@ -89,3 +89,28 @@ floating-point overflow. Other valid additive fields remain compatible.
 These are deliberately narrow constraints for synthetic fixtures, not a
 general HTTP parser, proxy/server security check, or an assertion that
 otherwise valid HTTP outside this subset is malformed.
+
+### Compare two local fixtures before release
+
+```sh
+python3 cli.py --export-wire unchanged > baseline.json
+python3 cli.py --export-wire additive > candidate.json
+python3 cli.py --compare-wire baseline.json candidate.json  # exit 0
+python3 cli.py --export-wire drift-reading > drift.json
+python3 cli.py --compare-wire baseline.json drift.json      # exit 1
+python3 cli.py --compare-wire drift.json candidate.json     # exit 2
+```
+
+Both fixtures are checked independently against the unchanged, five-case
+oracle. The versioned comparison report labels each case as preserved,
+regression, recovered, or still failing. Statuses differentiate semantic
+drift from invalid/missing responses and contract rejections. A clean
+baseline is required; a passing candidate cannot approve a release against
+an already failing baseline (exit 2, `invalid_baseline`). Malformed whole
+envelopes also exit 2, with no comparison report. Exit 0 requires both
+gates to pass; exit 1 means a valid baseline and at least one failing
+candidate case.
+
+This deterministic report contains case IDs and statuses, not raw bytes,
+readings, filenames or paths. It compares only frozen fictional cases and
+is not an estimate of actual production reliability or client coverage.
