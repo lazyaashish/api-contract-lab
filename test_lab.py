@@ -108,6 +108,41 @@ class ContractTest(unittest.TestCase):
             self.assertNotIn("not-echoed",rejected.stderr)
             self.assertNotIn("unexpected-id",rejected.stderr)
 
+    def test_strict_wire_errors_surface_via_import_cli(self):
+        import tempfile
+
+        def raw(body, length=None, headers=b""):
+            size = str(len(body) if length is None else length).encode("ascii")
+            return (b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "+
+                    size+b"\r\n"+headers+b"\r\n"+body)
+
+        base = b'{"sensor_id":"DEMO-01","reading":21800,"unit":"mC"}'
+        cases = (
+            (raw(base,headers=b"content-length: 48\r\n"),"duplicate fixture header"),
+            (raw(base,headers=b"Content-Length: 10\r\n"),"duplicate fixture header"),
+            (raw(base,len(base)+1),"body length differs"),
+            (raw(base+b" ",len(base)),"body length differs"),
+            (raw(base,headers=b"Transfer-Encoding: chunked\r\n"),"fixed Content-Length"),
+            (raw(base).replace(b"\r\n",b"\n"),"invalid fixture framing"),
+            (raw(base[:-1]+b',"reading":21800}'),"duplicate key"),
+            (raw(base[:-1]+b',"extra":{"tag":1,"tag":2}}'),"duplicate key"),
+            (raw(base[:-1]+b',"extra":NaN}'),"non-finite number"),
+            (raw(base[:-1]+b',"extra":1e9999}'),"non-finite number"),
+        )
+        command = [sys.executable,Path(__file__).with_name("cli.py")]
+        pack = json.loads(subprocess.check_output([*command,"--export-wire","unchanged"],text=True))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/"fixture.json"
+            for wire,diagnostic in cases:
+                with self.subTest(diagnostic=diagnostic):
+                    pack["responses"]["ordinary"] = base64.b64encode(wire).decode("ascii")
+                    path.write_text(json.dumps(pack),encoding="utf-8")
+                    run = subprocess.run([*command,"--import-wire",path],capture_output=True,text=True,timeout=5)
+                    self.assertEqual(run.returncode,1)
+                    row = json.loads(run.stdout)["results"][0]
+                    self.assertEqual(row["status"],"contract_rejected")
+                    self.assertIn(diagnostic,row["diagnostic"])
+
 
 if __name__ == "__main__":
     unittest.main()

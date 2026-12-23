@@ -75,3 +75,17 @@ rejection or semantic drift leaves all five scenarios in the report but
 fails the gate with exit 1. Exit 0 means all five passed. Reports omit
 response bytes and filenames. Use only local fictional fixtures: never
 capture real endpoints, network traffic, private data or hardware readings.
+
+### Exact framing for the offline fixture subset
+
+The assistant-authored client validates one fixed-length HTTP/1.1 response
+before invoking the standard parser. It requires CRLF lines, distinct header
+names (case-insensitively), exactly one canonical decimal Content-Length,
+no Transfer-Encoding, and an exact byte count with no trailing bytes. The
+wire and body caps are 8 KiB and 4 KiB respectively. JSON rejects duplicate
+object keys at every depth and non-finite numbers, including parsed
+floating-point overflow. Other valid additive fields remain compatible.
+
+These are deliberately narrow constraints for synthetic fixtures, not a
+general HTTP parser, proxy/server security check, or an assertion that
+otherwise valid HTTP outside this subset is malformed.
